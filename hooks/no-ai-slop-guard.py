@@ -348,8 +348,13 @@ def artifact_support_files(tool_input, cwd):
         path = os.path.expanduser(src)
         if not os.path.isabs(path):
             path = os.path.join(base, path)
+        scannable = MARKUP_EXTS | PROSE_EXTS | SOURCE_EXTS | DATA_EXTS
         _, ext = os.path.splitext(path.lower())
-        if ext not in MARKUP_EXTS | PROSE_EXTS | SOURCE_EXTS | DATA_EXTS:
+        if ext not in scannable:
+            # The reader gets the published name. A source called page.tmp
+            # or build/out that publishes as index.html is still a page.
+            _, ext = os.path.splitext(str(published).lower())
+        if ext not in scannable:
             continue
         try:
             if os.path.getsize(path) > SUPPORT_FILE_MAX_BYTES:
