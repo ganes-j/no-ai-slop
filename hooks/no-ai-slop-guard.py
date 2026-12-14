@@ -37,6 +37,17 @@ REFRESH_INTERVAL_DAYS = 30
 
 PROSE_EXTS = {".md", ".mdx", ".txt"}
 
+# Markup files are scored on the text a reader sees: tags and <style> blocks
+# are dropped, <script> blocks are reduced to their prose string literals.
+# A slide deck or a page written as .html is prose with markup around it, and
+# skipping the extension let a 24-slide deck through unscored.
+MARKUP_EXTS = {".html", ".htm"}
+# Data files published beside an Artifact page: scored by string literal, the
+# same way as source, so keys and structure are never judged.
+DATA_EXTS = {".json"}
+# A supporting file larger than this is an asset bundle, not copy.
+SUPPORT_FILE_MAX_BYTES = 2_000_000
+
 # Source files are scanned for prose STRING LITERALS only (see
 # extract_prose_literals). Copy routinely lives in template literals and JSX,
 # where it reaches a reader as prose but never looked like prose to this guard.
@@ -90,6 +101,7 @@ STRING_LITERAL_RE = re.compile(
 GUARDED_TOOL_RE = re.compile(
     r"(?:^|__)(?:Write|Edit|Artifact)$"
     r"|[Nn]otion.*(?:create|update|append|comment)"
+    r"|claude_docs.*__(?:batch|update|create)$"
     r"|[Ss]lack.*(?:send|post|reply|message)"
     r"|create_draft|update_draft|draft_email|send_email"
     r"|gmail_send|gmail_createDraft|gmail_sendDraft",
@@ -226,8 +238,13 @@ def deny(reason):
     sys.exit(0)
 
 
-def collect_text(obj):
-    """Recursively gather string values living under known content keys."""
+def collect_text(obj, skip_keys=()):
+    """Recursively gather string values living under known content keys.
+
+    skip_keys names subtrees that hold text the call only locates and does not
+    write (a find target). Scoring those blocks a clean replacement for the
+    words it removes.
+    """
     chunks = []
 
     def walk(node, under_content_key):
@@ -236,6 +253,14 @@ def collect_text(obj):
                 chunks.append(node)
         elif isinstance(node, dict):
             for k, v in node.items():
+                if k.lower() in skip_keys:
+                    continue
+                if k.lower() == "payload" and isinstance(v, str):
+                    # Some connectors accept the payload as a JSON string.
+                    try:
+                        v = json.loads(v)
+                    except (json.JSONDecodeError, ValueError):
+                        pass
                 walk(v, under_content_key or (k.lower() in CONTENT_KEYS))
         elif isinstance(node, list):
             for item in node:
@@ -256,6 +281,84 @@ def read_file_text(path):
             return fh.read()
     except OSError:
         return ""
+
+
+HTML_DROP_BLOCK_RE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.S | re.I)
+HTML_SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.S | re.I)
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+HTML_BLOCK_TAG_RE = re.compile(
+    r"</?(?:p|div|section|article|aside|header|footer|main|nav|li|ul|ol|tr|td|th"
+    r"|table|h[1-6]|br|hr|blockquote|pre|figure|figcaption|dl|dt|dd|title)\b[^>]*>",
+    re.I,
+)
+HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def html_to_text(text):
+    """Reduce markup to the text a reader sees, plus prose held in scripts.
+
+    Works on a whole document and on a fragment (an Edit's new_string). Block
+    tags become paragraph breaks so the per-paragraph checks still see
+    paragraphs; inline tags vanish so a phrase split by <b> still matches.
+    """
+    scripts = [extract_prose_literals(m) for m in HTML_SCRIPT_RE.findall(text)]
+    text = HTML_SCRIPT_RE.sub("\n\n", text)
+    text = HTML_DROP_BLOCK_RE.sub("\n\n", text)
+    text = HTML_COMMENT_RE.sub("", text)
+    text = HTML_BLOCK_TAG_RE.sub("\n\n", text)
+    text = HTML_TAG_RE.sub("", text)
+    return "\n\n".join([text] + [s for s in scripts if s])
+
+
+def text_for_ext(ext, raw):
+    """Pick what to score in a file's text, by extension. None = do not score."""
+    if ext in MARKUP_EXTS:
+        return html_to_text(raw)
+    if ext in PROSE_EXTS:
+        return raw
+    if ext in SOURCE_EXTS or ext in DATA_EXTS:
+        return extract_prose_literals(raw)
+    return None
+
+
+def artifact_support_files(tool_input, cwd):
+    """Yield (published_path, text) for each local file in an Artifact call's
+    `files`. The page a reader opens can live entirely in these: a deck sends
+    its index as file_path and every slide through `files`.
+
+    Entries that copy from another artifact, remove a path (null) or point at
+    a file that is missing, unreadable, too large or not text are skipped.
+    """
+    files = tool_input.get("files")
+    root = tool_input.get("root") or ""
+    base = os.path.join(cwd or "", root) if not os.path.isabs(root) else root
+    entries = []
+    if isinstance(files, dict):
+        for published, src in files.items():
+            if isinstance(src, dict):
+                src = src.get("from")
+            entries.append((published, src))
+    elif isinstance(files, list):
+        for item in files:
+            src = item.get("path") if isinstance(item, dict) else item
+            entries.append((src, src))
+    for published, src in entries:
+        if not isinstance(src, str) or not src:
+            continue
+        path = os.path.expanduser(src)
+        if not os.path.isabs(path):
+            path = os.path.join(base, path)
+        _, ext = os.path.splitext(path.lower())
+        if ext not in MARKUP_EXTS | PROSE_EXTS | SOURCE_EXTS | DATA_EXTS:
+            continue
+        try:
+            if os.path.getsize(path) > SUPPORT_FILE_MAX_BYTES:
+                continue
+        except OSError:
+            continue
+        scored = text_for_ext(ext, read_file_text(path))
+        if scored and scored.strip():
+            yield str(published), decode_entities(scored)
 
 
 def decode_entities(text):
@@ -400,12 +503,13 @@ def main():
         allow()
 
     short = tool_name.split("__")[-1]
+    extra_sources = []
     if short in ("Write", "Edit"):
         # Write/Edit: prose extensions whole, source extensions by prose
         # literal, and never a denylisted path.
         file_path = tool_input.get("file_path", "") or ""
         _, ext = os.path.splitext(file_path.lower())
-        if ext not in PROSE_EXTS and ext not in SOURCE_EXTS:
+        if ext not in PROSE_EXTS | SOURCE_EXTS | MARKUP_EXTS:
             allow()
         if path_is_denied(file_path, load_lines(DENYLIST_FILE)):
             allow()
@@ -415,18 +519,28 @@ def main():
         text = decode_entities(collect_text(tool_input))
         if ext in SOURCE_EXTS:
             text = extract_prose_literals(text)
+        elif ext in MARKUP_EXTS:
+            text = html_to_text(text)
     elif short == "Artifact":
         # The Artifact body lives in a file referenced by file_path, not inline
         # in tool_input, so scan that file in addition to title/description.
-        text = decode_entities(
-            collect_text(tool_input)
-            + "\n"
-            + read_file_text(tool_input.get("file_path", "") or "")
+        body_path = tool_input.get("file_path", "") or ""
+        body = read_file_text(body_path)
+        _, body_ext = os.path.splitext(body_path.lower())
+        if body_ext in MARKUP_EXTS:
+            body = html_to_text(body)
+        text = decode_entities(collect_text(tool_input) + "\n" + body)
+        # Supporting files are scored one by one so a hit names its file.
+        extra_sources = list(
+            artifact_support_files(tool_input, data.get("cwd", "") or "")
         )
+    elif re.search(r"claude_docs", tool_name, re.IGNORECASE):
+        # A find/blocks target holds the words being replaced, not written.
+        text = decode_entities(collect_text(tool_input, skip_keys=("target",)))
     else:
         text = decode_entities(collect_text(tool_input))
 
-    if not text.strip():
+    if not text.strip() and not extra_sources:
         allow()
 
     violations = []
@@ -436,8 +550,15 @@ def main():
         check_heading_emoji,
         check_ing_analysis_tails,
     )
-    for check in checks:
-        violations.extend(check(text, data))
+    if text.strip():
+        for check in checks:
+            violations.extend(check(text, data))
+    for label, source_text in extra_sources:
+        for check in checks:
+            violations.extend(
+                "In {label}: {v}".format(label=label, v=v)
+                for v in check(source_text, data)
+            )
 
     if not violations:
         nudge = refresh_nudge()
@@ -452,6 +573,8 @@ def main():
         allow()
 
     surface = short or tool_name
+    if re.search(r"claude_docs", tool_name, re.IGNORECASE):
+        surface = "Claude Docs"
     reason = (
         "Content headed to {surface} has these violations:\n- {violations}\n\n"
         "{instruction}"
