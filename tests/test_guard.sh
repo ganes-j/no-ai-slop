@@ -66,6 +66,44 @@ check "gmail clean"       allow '{"tool_name":"mcp__gmail__draft_email","tool_in
 check "artifact slop (file body)"  deny  "{\"tool_name\":\"Artifact\",\"tool_input\":{\"file_path\":\"$FIX/artifact-slop.html\",\"title\":\"x\"}}"
 check "artifact clean (file body)" allow "{\"tool_name\":\"Artifact\",\"tool_input\":{\"file_path\":\"$FIX/artifact-clean.html\"}}"
 check "artifact title slop"        deny  "{\"tool_name\":\"Artifact\",\"tool_input\":{\"file_path\":\"$FIX/artifact-clean.html\",\"title\":\"a paradigm shift\"}}"
+
+# --- 0.4.1: HTML files, Artifact supporting files, Claude Docs ---
+mkdir -p "$FIX/deck/project/slides" "$FIX/deck-clean/project/slides"
+printf '{"v":5,"title":"Quarterly review","order":["x"]}' > "$FIX/deck/project/deck.json"
+printf '<section id="x"><p>Let us delve into this tapestry of results.</p></section>' > "$FIX/deck/project/slides/x.html"
+printf '{"v":5,"title":"Quarterly review","order":["x"]}' > "$FIX/deck-clean/project/deck.json"
+printf '<section id="x"><p>A clean sentence about payments and loyalty.</p></section>' > "$FIX/deck-clean/project/slides/x.html"
+check "html write slop"              deny  "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$FIX/page.html\",\"content\":\"<p>Let us delve into this tapestry of results.</p>\"}}"
+check "html write clean"             allow "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$FIX/page.html\",\"content\":\"<p>A clean sentence about payments and loyalty.</p>\"}}"
+check "html edit slop new_string"    deny  "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$FIX/page.htm\",\"old_string\":\"<p>x</p>\",\"new_string\":\"<p>This is a paradigm shift for the team.</p>\"}}"
+check "html attribute not scored"    allow "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$FIX/page.html\",\"content\":\"<p class=\\\"delve tapestry\\\">A clean sentence about payments.</p>\"}}"
+check "html style block not scored"  allow "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$FIX/page.html\",\"content\":\"<style>/* a — b — c — d */ .delve{color:red}</style><p>A clean sentence about payments.</p>\"}}"
+check "html script literal scored"   deny  "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$FIX/page.html\",\"content\":\"<p>Clean.</p><script>var m = 'Let us delve into this tapestry of results';</script>\"}}"
+check "html em-dash density in text" deny  "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$FIX/page.html\",\"content\":\"<p>One — two — three — four in a single short line.</p>\"}}" "Em-dash density"
+check "artifact files map slop"      deny  "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"root\":\"$FIX/deck\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":{\"project/slides/x.html\":\"project/slides/x.html\"}}}" "project/slides/x.html"
+check "artifact files map clean"     allow "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"root\":\"$FIX/deck-clean\",\"file_path\":\"$FIX/deck-clean/project/deck.json\",\"files\":{\"project/slides/x.html\":\"project/slides/x.html\"}}}"
+check "artifact files from-object"   deny  "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":{\"a/x.html\":{\"from\":\"$FIX/deck/project/slides/x.html\",\"contentType\":\"text/html\"}}}}"
+check "artifact files list form"     deny  "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"root\":\"$FIX/deck\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":[{\"path\":\"project/slides/x.html\"}]}}"
+check "artifact files cwd-relative"  deny  "{\"cwd\":\"$FIX/deck\",\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":{\"project/slides/x.html\":\"project/slides/x.html\"}}}"
+check "artifact files null and copy" allow "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"root\":\"$FIX/deck\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":{\"project/slides/x.html\":null,\"project/ds/t.json\":{\"artifact\":\"https://claude.ai/artifact/abc\",\"path\":\"project/tokens.json\"}}}}"
+printf '<section id="x"><p>Let us delve into this tapestry of results.</p></section>' > "$FIX/deck/project/slides/page.tmp"
+check "artifact files renamed on publish" deny  "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"root\":\"$FIX/deck\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":{\"project/slides/y.html\":\"project/slides/page.tmp\"}}}" "project/slides/y.html"
+check "artifact files binary name skipped" allow "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"root\":\"$FIX/deck\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":{\"project/img/a.png\":\"project/slides/page.tmp\"}}}"
+check "artifact files missing file"  allow "{\"tool_name\":\"Artifact\",\"tool_input\":{\"url\":\"u\",\"root\":\"$FIX/deck\",\"file_path\":\"$FIX/deck/project/deck.json\",\"files\":{\"project/slides/nope.html\":\"project/slides/nope.html\"}}}"
+check "docs update slop"             deny  '{"tool_name":"mcp__claude_ai_Claude_Docs__update","tool_input":{"ref":{"object":"node","id":"n"},"payload":{"ops":[{"op":"replace","target":{"kind":"blocks","ids":["a"]},"with":{"as":"markdown","from":{"kind":"inline","content":"Let us delve into this tapestry of results."}}}]}}}'
+check "docs update clean"            allow '{"tool_name":"mcp__claude_ai_Claude_Docs__update","tool_input":{"ref":{"object":"node","id":"n"},"payload":{"ops":[{"op":"replace","target":{"kind":"blocks","ids":["a"]},"with":{"as":"markdown","from":{"kind":"inline","content":"A clean sentence about payments and loyalty."}}}]}}}'
+check "docs find target not scored"  allow '{"tool_name":"mcp__claude_ai_Claude_Docs__update","tool_input":{"ref":{"object":"node","id":"n"},"payload":{"ops":[{"op":"replace","target":{"kind":"find","text":"Let us delve into this tapestry"},"with":{"as":"markdown","from":{"kind":"inline","content":"A clean sentence about payments."}}}]}}}'
+check "docs payload as string"       deny  '{"tool_name":"mcp__claude_ai_Claude_Docs__update","tool_input":{"ref":{"object":"node","id":"n"},"payload":"{\"ops\":[{\"op\":\"insert\",\"source\":{\"from\":{\"content\":\"Let us delve into this tapestry of results.\"}}}]}"}}'
+check "docs batch create slop"       deny  '{"tool_name":"mcp__claude_ai_Claude_Docs__batch","tool_input":{"batch":[],"container":{"kind":"project","create":{"name":"Plan","doc":{"markdown":"# Plan\n\nThis is a paradigm shift for the team."}}}}}'
+check "docs read not guarded"        allow '{"tool_name":"mcp__claude_ai_Claude_Docs__read","tool_input":{"content":"Let us delve into this tapestry of results."}}'
+MATCHER_OK="$(python3 - "$(dirname "$GUARD")/hooks.json" <<'PY'
+import json, re, sys
+m = json.load(open(sys.argv[1]))["hooks"]["PreToolUse"][0]["matcher"]
+names = ["mcp__claude_ai_Claude_Docs__update", "mcp__claude_ai_Claude_Docs__batch", "mcp__claude_ai_Claude_Docs__create", "Write", "Artifact"]
+print("yes" if all(re.fullmatch(m, n) or re.search(m, n) for n in names) and not re.search(m, "mcp__claude_ai_Claude_Docs__read") else "no")
+PY
+)"
+if [ "$MATCHER_OK" = "yes" ]; then pass=$((pass+1)); printf 'PASS  %-42s -> %s\n' "hooks.json matcher covers Docs" "yes"; else fail=$((fail+1)); printf 'FAIL  %-42s -> got %s, want yes\n' "hooks.json matcher covers Docs" "$MATCHER_OK"; fi
 check "write md slop"     deny  '{"tool_name":"Write","tool_input":{"file_path":"/Users/x/memo.md","content":"Let us dive in to this multifaceted problem."}}'
 check "write py slop"     allow '{"tool_name":"Write","tool_input":{"file_path":"/Users/x/app.py","content":"# delve tapestry supercharge"}}'
 check "write denylist plan" allow '{"tool_name":"Write","tool_input":{"file_path":"/Users/x/docs/plans/p.md","content":"delve into this tapestry"}}'
@@ -158,7 +196,12 @@ check_silent "fresh state suppresses nudge" "$STALE_GUARD" "$FIX/fresh-state-hom
 check_silent "daily nudge throttle" "$STALE_GUARD" "$FIX/nudge-home" "$NUDGE_JSON"
 HOME="$FIX/deny-home" GUARD="$STALE_GUARD" check "stale slop stays deny-only" deny '{"tool_name":"mcp__claude_ai_Slack__slack_send_message","tool_input":{"text":"Let us delve into this tapestry of results."}}' '"permissionDecision": "deny"' "!additionalContext"
 printf 'not json\n' > "$FIX/malformed-home/.claude/no-ai-slop-refresh-state.json"
-check_silent "malformed state fails open" "$GUARD" "$FIX/malformed-home" "$NUDGE_JSON"
+# The shipped baseline ages, so a guard read straight from the repo nudges once it passes 30 days and this
+# check would fail on the calendar alone. Run it against a copy whose baseline is today.
+FRESH_HOOKS="$FIX/fresh-hooks"; mkdir -p "$FRESH_HOOKS"
+cp "$(dirname "$GUARD")"/* "$FRESH_HOOKS"/
+date +%F > "$FRESH_HOOKS/signs-refresh-baseline.txt"
+check_silent "malformed state fails open" "$FRESH_HOOKS/no-ai-slop-guard.py" "$FIX/malformed-home" "$NUDGE_JSON"
 mkdir -p "$FIX/malformed-stale-home/.claude"
 printf 'not json\n' > "$FIX/malformed-stale-home/.claude/no-ai-slop-refresh-state.json"
 HOME="$FIX/malformed-stale-home" GUARD="$STALE_GUARD" check "malformed state still nudges when stale" allow "$NUDGE_JSON" "additionalContext" "!permissionDecision"
