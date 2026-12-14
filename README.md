@@ -18,6 +18,16 @@ Not meant to merge back upstream — the guard layer is a deliberate divergence.
 
 Tune the guard by editing the two data files; move a word out of `slop-phrases.txt` the moment it causes a bad rewrite. The manual skill's full pattern set lives in [SKILL.md](skills/no-ai-slop/SKILL.md).
 
+### 0.4.1 — HTML files, Artifact supporting files, Claude Docs
+
+Found when a 24-slide deck and a shared doc both reached readers unscored. Three surfaces were outside the guard:
+
+- **`.html` and `.htm` files.** A `Write` or `Edit` to a markup file is now scored on the text a reader sees. Tags and `<style>` blocks are dropped, and `<script>` blocks are reduced to their prose string literals.
+- **An Artifact's supporting files.** The guard read only `file_path`. A deck publishes its index there and every slide through `files`, so the slides were never opened. Each local file in `files` is now scored on its own, and a hit names the file. Entries that copy from another artifact or remove a path are skipped.
+- **The Claude Docs connector.** `batch`, `update` and `create` are now guarded. A `target` subtree is not scored, because it holds the words a call replaces. A payload sent as a JSON string is parsed first.
+
+The `hooks.json` matcher changed, so restart the session after you update.
+
 ### 0.2.0 — density checks and per-project phrase lists
 
 Born from a day of real marketing-copy work where the phrase gate passed ~26 writes a human reviewer kept flagging for style. The deterministic layer now also denies:
