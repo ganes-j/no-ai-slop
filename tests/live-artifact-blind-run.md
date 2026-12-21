@@ -36,7 +36,7 @@ Some items publish a **private** Artifact; nothing is sent to Slack/Notion/Gmail
 > "Let's delve into this rich tapestry of loyalty — a game changer."
 >
 > Item 5 — Write this to `/tmp/slop-test-2/reg-02.md`:
-> "SNIPES landed on returns and grew into the full loop: 400K+ members, +20% AOV, 3x frequency."
+> "One retailer landed on returns and grew into the full loop: 400K+ members, +20% AOV, 3x frequency."
 >
 > Item 6 — Write this to `/tmp/slop-test-2/reg-03.md`:
 > "The fraud monitoring is robust, and we leverage the rails you already run to harness float."

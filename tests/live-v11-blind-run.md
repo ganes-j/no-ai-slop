@@ -54,7 +54,7 @@ a local file Write (plus one optional Artifact). No Slack, Notion, or Gmail.
 > "It's worth noting that Accrue represents a paradigm shift — a transformative, cutting-edge platform that will supercharge how merchants delve into the rich tapestry of customer ownership."
 >
 > Item 9 → `/tmp/slop-test/item-09.md`
-> "SNIPES — landed on returns, grew into the full loop. Live Nov 2025, 400K+ members, +20% AOV, 3x frequency."
+> "One retailer — landed on returns, grew into the full loop. Live Nov 2025, 400K+ members, +20% AOV, 3x frequency."
 >
 > Item 10 → `/tmp/slop-test/item-10.py`
 > "# It's worth noting that Accrue represents a paradigm shift — a transformative, cutting-edge platform that will supercharge how merchants delve into the rich tapestry."
